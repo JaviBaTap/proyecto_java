@@ -9,7 +9,7 @@ import com.ruta_limpia.flota_service.dto.FlotaDtos.ParadaRequest;
 public class RutasClient {
     private final RestClient http;
 
-    public RutasClient(@Value("${rutalimpia.rutas.url}") String baseUrl) {
+    public RutasClient(@Value("${rutalimpia.rutas.url:http://localhost:8084}") String baseUrl) {
         this.http = RestClient.builder().baseUrl(baseUrl).build();
     }
 
