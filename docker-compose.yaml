@@ -71,6 +71,12 @@ services:
 
       RUTALIMPIA_AUTH_URL: http://auth_service:8081
       RUTALIMPIA_FLOTA_URL: http://flota_service:8083
+
+      AWS_REGION: ${AWS_REGION}
+      AWS_SQS_QUEUE_URL: ${AWS_SQS_QUEUE_URL}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN}
     
     ports:
       - "8082:8082"
@@ -152,10 +158,10 @@ services:
     restart: unless-stopped
 
     environment:
-      RUTALIMPIA_AUTH_URL: http://auth_service:8081
-      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
-      RUTALIMPIA_FLOTA_URL: http://flota_service:8083
-      RUTALIMPIA_RUTAS_URL: http://rutas_service:8084
+      RUTALIMPIA_AUTH_URL: http://rutalimpia-auth:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://rutalimpia-solicitudes:8082
+      RUTALIMPIA_FLOTA_URL: http://rutalimpia-flota:8083
+      RUTALIMPIA_RUTAS_URL: http://rutalimpia-rutas:8084
 
     ports:
       - "8080:8080"
