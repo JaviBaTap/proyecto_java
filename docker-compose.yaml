@@ -1,0 +1,185 @@
+services:
+
+  # =================================
+  # BASE DE DATOS MYSQL
+  # =================================
+  mysql:
+    image: mysql:8.4
+    container_name: rutalimpia-mysql
+    restart: unless-stopped
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
+
+    ports:
+      - "3306:3306"
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
+    networks:
+      - rutalimpia-network
+
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+
+  # =================================
+  # AUTH SERVICE
+  # =================================
+  auth_service:
+    build: ./auth_service
+    image: rutalimpia-auth:1.0
+    container_name: rutalimpia-auth
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_auth
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
+
+    ports:
+      - "8081:8081"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    networks:
+      - rutalimpia-network
+
+
+  # =================================
+  # SOLICITUDES SERVICE
+  # =================================
+  solicitudes_service:
+    build: ./solicitudes_service
+    image: rutalimpia-solicitudes:1.0
+    container_name: rutalimpia-solicitudes
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_solicitudes
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_FLOTA_URL: http://flota_service:8083
+    
+    ports:
+      - "8082:8082"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    networks:
+      - rutalimpia-network
+
+
+  # =================================
+  # FLOTA SERVICE
+  # =================================
+  flota_service:
+    build: ./flota_service
+    image: rutalimpia-flota:1.0
+    container_name: rutalimpia-flota
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_flota
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+      RUTALIMPIA_RUTAS_URL: http://rutas_service:8084
+
+    ports:
+      - "8083:8083"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    networks:
+      - rutalimpia-network
+
+
+  # =================================
+  # RUTAS SERVICE
+  # =================================
+  rutas_service:
+    build: ./rutas_service
+    image: rutalimpia-rutas:1.0
+    container_name: rutalimpia-rutas
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_rutas
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+
+    ports:
+      - "8084:8084"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    networks:
+      - rutalimpia-network
+
+
+  # =================================
+  # API GATEWAY
+  # =================================
+  api_gateway:
+    build: ./api_gateway
+    image: rutalimpia-api-gateway:1.0
+    container_name: rutalimpia-api-gateway
+    restart: unless-stopped
+
+    environment:
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+      RUTALIMPIA_FLOTA_URL: http://flota_service:8083
+      RUTALIMPIA_RUTAS_URL: http://rutas_service:8084
+
+    ports:
+      - "8080:8080"
+
+    depends_on:
+      - auth_service
+      - solicitudes_service
+      - flota_service
+      - rutas_service
+
+    networks:
+      - rutalimpia-network
+
+
+# =================================
+# VOLÚMENES
+# =================================
+volumes:
+  mysql_data:
+
+
+# =================================
+# RED
+# =================================
+networks:
+  rutalimpia-network:
+    driver: bridge

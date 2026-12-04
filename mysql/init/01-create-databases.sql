@@ -1,0 +1,4 @@
+CREATE DATABASE IF NOT EXISTS rutalimpia_auth;
+CREATE DATABASE IF NOT EXISTS rutalimpia_solicitudes;
+CREATE DATABASE IF NOT EXISTS rutalimpia_flota;
+CREATE DATABASE IF NOT EXISTS rutalimpia_rutas;

@@ -18,9 +18,13 @@ public class GatewayConfig {
   @Bean
   public RouteLocator rutasGateway(RouteLocatorBuilder b) {
     return b.routes()
-      // ---- AUTH: solo registro y login ----
+      // ---- AUTH: registro, login y validación ----
       .route("auth", r -> r.path("/api/auth/registro", "/api/auth/login")
         .and().method(HttpMethod.POST)
+        .filters(f -> f.stripPrefix(1)).uri(auth))
+
+      .route("auth-validar", r -> r.path("/api/auth/validar")
+        .and().method(HttpMethod.GET)
         .filters(f -> f.stripPrefix(1)).uri(auth))
 
       // ---- SOLICITUDES (vecino) ----
