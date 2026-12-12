@@ -1,0 +1,177 @@
+
+services:
+
+  # =================================
+  # BASE DE DATOS MYSQL
+  # Se mantiene una sola instancia
+  # =================================
+  mysql:
+    image: mysql:8.4
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+
+  # =================================
+  # AUTH SERVICE
+  # =================================
+  auth_service:
+    image: javiu/rutalimpia-auth:1.0
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_auth
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  # =================================
+  # SOLICITUDES SERVICE
+  # Servicio escalable
+  # =================================
+  solicitudes_service:
+    image: javiu/rutalimpia-solicitudes:1.0
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_solicitudes
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_FLOTA_URL: http://flota_service:8083
+
+      AWS_REGION: ${AWS_REGION}
+      AWS_SQS_QUEUE_URL: ${AWS_SQS_QUEUE_URL}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN}
+
+      RUTALIMPIA_LAMBDA_SECRET: ${RUTALIMPIA_LAMBDA_SECRET}
+
+      RUTALIMPIA_SQS_CONSUMER_ENABLED: "false"
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        preferences:
+          - spread: node.id
+
+  # =================================
+  # FLOTA SERVICE
+  # =================================
+  flota_service:
+    image: javiu/rutalimpia-flota:1.0
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_flota
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+      RUTALIMPIA_RUTAS_URL: http://rutas_service:8084
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  # =================================
+  # RUTAS SERVICE
+  # =================================
+  rutas_service:
+    image: javiu/rutalimpia-rutas:1.0
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+
+      DB_URL: jdbc:mysql://mysql:3306/rutalimpia_rutas
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  # =================================
+  # API GATEWAY
+  # =================================
+  api_gateway:
+    image: javiu/rutalimpia-api-gateway:1.0
+
+    environment:
+      RUTALIMPIA_AUTH_URL: http://auth_service:8081
+      RUTALIMPIA_SOLICITUDES_URL: http://solicitudes_service:8082
+      RUTALIMPIA_FLOTA_URL: http://flota_service:8083
+      RUTALIMPIA_RUTAS_URL: http://rutas_service:8084
+
+    ports:
+      - target: 8080
+        published: 8080
+        protocol: tcp
+        mode: ingress
+
+    networks:
+      - rutalimpia-network
+
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        preferences:
+          - spread: node.id
+
+# =================================
+# VOLUMEN PERSISTENTE
+# =================================
+volumes:
+  mysql_data:
+
+# =================================
+# RED DISTRIBUIDA SWARM
+# =================================
+networks:
+  rutalimpia-network:
+    driver: overlay
+    attachable: true

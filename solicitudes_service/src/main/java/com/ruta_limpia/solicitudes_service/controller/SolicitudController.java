@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.ruta_limpia.solicitudes_service.client.AuthClient;
 import com.ruta_limpia.solicitudes_service.dto.SolicitudDtos.ActualizarEstadoRequest;
 import com.ruta_limpia.solicitudes_service.dto.SolicitudDtos.CrearSolicitudRequest;
@@ -21,6 +21,9 @@ import com.ruta_limpia.solicitudes_service.dto.SolicitudDtos.UsuarioInfo;
 import com.ruta_limpia.solicitudes_service.model.SolicitudRetiro;
 import com.ruta_limpia.solicitudes_service.model.HistorialEstado;
 import com.ruta_limpia.solicitudes_service.service.SolicitudService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
 
 @RestController
 @RequestMapping("/solicitudes")
@@ -89,5 +92,28 @@ public class SolicitudController {
     return service.actualizarEstado(id, body)
       .map(ResponseEntity::ok)
       .orElse(ResponseEntity.notFound().build());
+  }
+
+  @Value("${rutalimpia.lambda.secret:}")
+  private String lambdaSecret;
+
+  @PostMapping("/interno/{id}/procesar-asignacion")
+  public ResponseEntity<String> procesarAsignacion(
+      @PathVariable Long id,
+      @RequestHeader(value = "X-Lambda-Token", required = false) String token) {
+
+      if (lambdaSecret.isBlank() || token == null ||
+          !MessageDigest.isEqual(
+              lambdaSecret.getBytes(StandardCharsets.UTF_8),
+              token.getBytes(StandardCharsets.UTF_8))) {
+          return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+      }
+
+      try {
+          service.procesarAsignacion(id);
+          return ResponseEntity.ok("Solicitud " + id + " procesada correctamente");
+      } catch (IllegalArgumentException e) {
+          return ResponseEntity.notFound().build();
+      }
   }
 }

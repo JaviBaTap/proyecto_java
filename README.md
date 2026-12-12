@@ -48,6 +48,19 @@ Amazon S3 (rutalimpia-archivos-2026): Almacenamiento seguro de respaldos y repor
 
 Amazon CloudWatch: Monitoreo centralizado de logs, métricas de invocación y latencia.
 
+### Configuración de bases de datos
+
+El proyecto contempla dos configuraciones de base de datos:
+
+- **H2:** base de datos en memoria utilizada para desarrollo local y pruebas. Su información puede reiniciarse al detener la aplicación.
+- **MySQL 8.4:** base de datos utilizada en el entorno Docker Compose. Los datos se mantienen mediante un volumen persistente de Docker.
+
+Para ejecutar los microservicios individualmente en el entorno local, se utiliza la configuración de H2, si está habilitada en el servicio correspondiente.
+
+Para ejecutar el sistema completo mediante Docker Compose, se utiliza MySQL 8.4.
+
+La configuración de conexión depende del entorno de ejecución de cada microservicio.
+
 📋 Requisitos Previos
 
 Docker (v24.0+) y Docker Compose (v2.20+)

@@ -10,10 +10,15 @@ import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
 import software.amazon.awssdk.services.sqs.model.Message;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
-
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.ruta_limpia.solicitudes_service.service.SolicitudService;
 
 @Component
+@ConditionalOnProperty(
+    name = "rutalimpia.sqs.consumer.enabled",
+    havingValue = "true",
+    matchIfMissing = true
+)
 public class ProcesadorColaAsignacion {
     private static final Logger log = LoggerFactory.getLogger(ProcesadorColaAsignacion.class);
     private final SqsClient sqs;

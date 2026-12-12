@@ -63,20 +63,29 @@ services:
     container_name: rutalimpia-solicitudes
     restart: unless-stopped
 
+    
     environment:
       SPRING_PROFILES_ACTIVE: prod
+
+      # Base de datos
       DB_URL: jdbc:mysql://mysql:3306/rutalimpia_solicitudes
       DB_USERNAME: root
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RutaLimpia_Local_2026}
 
+      # Microservicios
       RUTALIMPIA_AUTH_URL: http://auth_service:8081
       RUTALIMPIA_FLOTA_URL: http://flota_service:8083
 
-      AWS_REGION: ${AWS_REGION}
+      # AWS SQS
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_SQS_QUEUE_URL: ${AWS_SQS_QUEUE_URL}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN}
+
+      # Seguridad de Lambda
+      RUTALIMPIA_LAMBDA_SECRET: ${RUTALIMPIA_LAMBDA_SECRET}
+
     
     ports:
       - "8082:8082"

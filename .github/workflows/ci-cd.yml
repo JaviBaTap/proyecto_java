@@ -1,0 +1,194 @@
+
+name: CI/CD RutaLimpia Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  build-and-test:
+    name: Build, Test y Validación Docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+          cache: maven
+
+      - name: Compilar y ejecutar pruebas
+        shell: bash
+        run: |
+          set -e
+          for dir in auth_service api_gateway solicitudes_service rutas_service flota_service; do
+            echo "Construyendo $dir..."
+            mvn -f "$dir/pom.xml" clean verify
+          done
+
+      - name: Validar Docker Compose
+        run: docker compose config --quiet
+
+      - name: Construir imágenes Docker
+        run: docker compose build
+
+      - name: Preparar paquete de Lambda
+        run: |
+          mkdir -p build/lambda
+          cp lambda/lambda_function.py build/lambda/
+          cd build/lambda
+          zip lambda_function.zip lambda_function.py
+          cd ../..
+          cp build/lambda/lambda_function.zip lambda_function.zip
+
+  deploy:
+    name: Despliegue AWS y EC2
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Preparar paquete de Lambda
+        run: |
+          mkdir -p build/lambda
+          cp lambda/lambda_function.py build/lambda/
+          cd build/lambda
+          zip lambda_function.zip lambda_function.py
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
+      - name: Verificar o crear cola SQS
+        id: sqs
+        shell: bash
+        run: |
+          set -e
+          QUEUE_URL=$(aws sqs get-queue-url \
+            --queue-name solicitudes-asignacion \
+            --query QueueUrl \
+            --output text 2>/dev/null || true)
+
+          if [ -z "$QUEUE_URL" ] || [ "$QUEUE_URL" = "None" ]; then
+            QUEUE_URL=$(aws sqs create-queue \
+              --queue-name solicitudes-asignacion \
+              --query QueueUrl \
+              --output text)
+          fi
+
+          QUEUE_ARN=$(aws sqs get-queue-attributes \
+            --queue-url "$QUEUE_URL" \
+            --attribute-names QueueArn \
+            --query 'Attributes.QueueArn' \
+            --output text)
+
+          echo "queue_url=$QUEUE_URL" >> "$GITHUB_OUTPUT"
+          echo "queue_arn=$QUEUE_ARN" >> "$GITHUB_OUTPUT"
+
+      - name: Verificar o crear bucket S3
+        run: |
+          if ! aws s3api head-bucket --bucket rutalimpia-archivos-2026 2>/dev/null; then
+            aws s3api create-bucket \
+              --bucket rutalimpia-archivos-2026 \
+              --region us-east-1
+          fi
+
+      - name: Actualizar código de Lambda
+        run: |
+          aws lambda update-function-code \
+            --function-name RutaLimpia-ProcesarAsignaciones \
+            --zip-file fileb://build/lambda/lambda_function.zip
+
+          aws lambda wait function-updated \
+            --function-name RutaLimpia-ProcesarAsignaciones
+
+      - name: Configurar variables de Lambda
+        env:
+          LAMBDA_SECRET: ${{ secrets.RUTALIMPIA_LAMBDA_SECRET }}
+          API_URL: ${{ secrets.RUTALIMPIA_API_URL }}
+        run: |
+          set -e
+
+          if [ -z "$LAMBDA_SECRET" ] || [ -z "$API_URL" ]; then
+            echo "Faltan los secretos RUTALIMPIA_LAMBDA_SECRET o RUTALIMPIA_API_URL"
+            exit 1
+          fi
+
+          aws lambda get-function-configuration \
+            --function-name RutaLimpia-ProcesarAsignaciones \
+            --query 'Environment.Variables' \
+            --output json > current-vars.json
+
+          jq --arg secret "$LAMBDA_SECRET" \
+             --arg url "$API_URL" \
+             '. // {} | . + {
+               "RUTALIMPIA_LAMBDA_SECRET": $secret,
+               "RUTALIMPIA_API_URL": $url
+             }' current-vars.json > updated-vars.json
+
+          jq -n --slurpfile vars updated-vars.json \
+            '{Variables: $vars[0]}' > lambda-environment.json
+
+          aws lambda update-function-configuration \
+            --function-name RutaLimpia-ProcesarAsignaciones \
+            --environment file://lambda-environment.json
+
+          aws lambda wait function-updated \
+            --function-name RutaLimpia-ProcesarAsignaciones
+
+      - name: Desplegar microservicios en EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/RutaLimpia
+            git pull origin main
+            docker compose up -d --build
+
+      - name: Habilitar conexión Lambda con SQS
+        run: |
+          set -e
+
+          FUNCTION_ARN="arn:aws:lambda:us-east-1:992382825956:function:RutaLimpia-ProcesarAsignaciones"
+          QUEUE_ARN="${{ steps.sqs.outputs.queue_arn }}"
+
+          UUID=$(aws lambda list-event-source-mappings \
+            --function-name "$FUNCTION_ARN" \
+            --event-source-arn "$QUEUE_ARN" \
+            --query 'EventSourceMappings[0].UUID' \
+            --output text)
+
+          if [ "$UUID" = "None" ] || [ -z "$UUID" ]; then
+            aws lambda create-event-source-mapping \
+              --function-name "$FUNCTION_ARN" \
+              --event-source-arn "$QUEUE_ARN" \
+              --batch-size 10 \
+              --function-response-types ReportBatchItemFailures \
+              --enabled
+          else
+            aws lambda update-event-source-mapping \
+              --uuid "$UUID" \
+              --function-response-types ReportBatchItemFailures \
+              --enabled
+          fi
+
+          echo "Verificando conexión Lambda-SQS..."
+          aws lambda list-event-source-mappings \
+            --function-name "$FUNCTION_ARN" \
+            --event-source-arn "$QUEUE_ARN"

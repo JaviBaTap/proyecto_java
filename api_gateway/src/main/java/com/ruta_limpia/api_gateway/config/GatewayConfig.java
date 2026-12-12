@@ -46,6 +46,13 @@ public class GatewayConfig {
         .and().method(HttpMethod.DELETE)
         .filters(f -> f.stripPrefix(1)).uri(URI.create(solicitudes)))
 
+      // ---- PROCESAMIENTO INTERNO DE ASIGNACIONES (LAMBDA) ----
+      .route("solicitudes-procesar-asignacion",
+        r -> r.path("/api/solicitudes/interno/*/procesar-asignacion")
+          .and().method(HttpMethod.POST)
+          .filters(f -> f.stripPrefix(1))
+          .uri(URI.create(solicitudes)))
+      
       // ---- FLOTA ----
       .route("flota-base", r -> r.path("/api/flota")
         .and().method(HttpMethod.GET, HttpMethod.POST)
